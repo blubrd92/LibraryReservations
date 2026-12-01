@@ -624,6 +624,12 @@ textarea { resize: vertical; }
 .settings-option label { margin: 0; cursor: pointer; }
 .settings-sub-config { margin: 8px 0 0 26px; padding: 10px; background: #fafafa; border-radius: 4px; border: 1px solid #eee; }
 
+/* Same-day name warning (booking modal note + confirm dialog list) */
+.same-day-warning { margin-top: 6px; padding: 8px 10px; background: #fff8e1; border: 1px solid #ffca28; border-left-width: 4px; border-radius: 4px; color: #5d4300; font-size: 0.9em; }
+.same-day-warning .same-day-msg { white-space: pre-line; font-weight: 600; margin-bottom: 4px; }
+.same-day-list { margin: 0; padding-left: 18px; }
+.same-day-list li { margin: 2px 0; }
+
 .loading-overlay { position: fixed; top:0; left:0; right:0; bottom:0; background:rgba(255,255,255,0.8); z-index: 2000; display:flex; justify-content:center; align-items:center; font-size: 2rem; color: var(--primary); font-weight:bold; }
 
 /* Toast Notifications */

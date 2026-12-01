@@ -84,7 +84,8 @@
 
         <div class="form-group">
             <label>Event Name/Patron Name <span class="required-asterisk">*</span></label>
-            <input type="text" id="bookName" placeholder="e.g. John Doe" onkeydown="handleBookingEnter(event)">
+            <input type="text" id="bookName" placeholder="e.g. John Doe" onkeydown="handleBookingEnter(event)" oninput="scheduleSameDayNameCheck()">
+            <div id="sameDayNameWarning" class="same-day-warning hidden" role="status" aria-live="polite"></div>
         </div>
         
         <div class="form-group" id="staffSection" style="display:none; background: #fff8e1; padding: 10px; border-radius: 4px; border: 1px solid #ffe082;">
@@ -193,6 +194,20 @@
         <div style="display: flex; justify-content: space-between; margin-top: 20px;">
             <button id="btnConfirmFutureBooking" class="btn-success" onclick="proceedFutureBooking()">Yes, Book This Day</button>
             <button onclick="closeModal('futureBookingModal')">Cancel</button>
+        </div>
+    </div>
+</div>
+
+<!-- Same-Day Name Confirmation (per-resource sameDayNameConfirmSave) -->
+<div id="sameDayConfirmModal" class="modal">
+    <div class="modal-content">
+        <div class="modal-header">Possible Second Booking This Day</div>
+        <p id="sameDayConfirmText" style="margin: 0 0 8px;"></p>
+        <ul id="sameDayConfirmList" class="same-day-list"></ul>
+        <p style="margin: 8px 0 0;">Save this booking anyway?</p>
+        <div style="display: flex; justify-content: space-between; margin-top: 20px;">
+            <button class="btn-success" onclick="proceedSameDayConfirm()">Save Anyway</button>
+            <button id="btnSameDayGoBack" onclick="cancelSameDayConfirm()">Go Back</button>
         </div>
     </div>
 </div>
@@ -458,6 +473,33 @@
                     <div class="settings-option">
                         <input type="checkbox" id="editConfirmFutureBooking" style="width:auto;">
                         <label for="editConfirmFutureBooking">Ask for Confirmation Before Booking a Future Day (tomorrow or later)</label>
+                    </div>
+                    <div class="settings-option" style="flex-direction:column; align-items:flex-start;">
+                        <div style="display:flex; align-items:center; gap:8px;">
+                            <input type="checkbox" id="editSameDayNameCheck" onchange="toggleSameDayNameConfig()" style="width:auto;">
+                            <label for="editSameDayNameCheck">Warn When a Patron May Already Have a Booking That Day</label>
+                        </div>
+                        <div id="sameDayNameConfig" class="hidden settings-sub-config" style="width:100%; box-sizing:border-box; margin-left:0;">
+                            <label style="display:block; margin-bottom:4px;">Bookings Allowed per Patron per Day</label>
+                            <input type="number" id="editSameDayNameLimit" min="1" step="1" value="1" style="width:80px;">
+                            <small style="color:#666; display:block; margin-top:4px;">The warning appears once a similar name already has this many bookings that day. Every sub-room counts. New bookings only.</small>
+
+                            <label style="display:block; margin:12px 0 4px;">Name Matching</label>
+                            <select id="editSameDayNameSensitivity" style="width:100%; box-sizing:border-box;">
+                                <option value="strict">Strict: same name, ignoring case, accents and punctuation</option>
+                                <option value="standard">Standard: also word order and initials (Lopez, Maria / M. Lopez)</option>
+                                <option value="loose">Loose: also small typos (Jon / John). More false alarms.</option>
+                            </select>
+
+                            <label style="display:block; margin:12px 0 4px;">Warning Message</label>
+                            <textarea id="editSameDayNameMessage" rows="2" maxlength="300" style="width:100%; box-sizing:border-box;" placeholder="Please double-check whether this patron already has a reservation this day."></textarea>
+                            <small style="color:#666; display:block; margin-top:4px;">Leave blank to use the default (shown in grey). The matching bookings are listed under it.</small>
+
+                            <div class="settings-option" style="margin-top:8px; padding-top:8px; border-top:1px solid #eee;">
+                                <input type="checkbox" id="editSameDayNameConfirmSave" style="width:auto;">
+                                <label for="editSameDayNameConfirmSave">Also ask for confirmation when Save is clicked</label>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>

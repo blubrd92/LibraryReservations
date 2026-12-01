@@ -638,6 +638,130 @@ function getNowFlashWindow(now, minH, maxH, useQuarterHour) {
 }
 
 // ============================================================
+// SAME-DAY NAME CHECK
+// ============================================================
+
+// Words ignored when comparing names word by word, so two event names don't
+// look alike just because both contain "of" or "the".
+const NAME_FILLER_WORDS = ['a', 'an', 'and', 'the', 'of', 'for', 'with', 'to', 'at', 'in', 'on'];
+
+/**
+ * Split a typed name into comparable words: lowercase, accents removed,
+ * apostrophes dropped ("O'Brien" -> "obrien"), anything else that isn't a
+ * letter or digit treated as a separator. Works for non-Latin scripts too.
+ */
+function nameWords(name) {
+    if (!name || typeof name !== 'string') return [];
+    return name
+        .normalize('NFD').replace(/[̀-ͯ]/g, '')
+        .toLowerCase()
+        .replace(/['‘’`]/g, '')
+        .replace(/[^\p{L}\p{N}]+/gu, ' ')
+        .trim()
+        .split(' ')
+        .filter(Boolean);
+}
+
+// Edit distance between two short words (insert, delete, substitute).
+function wordEditDistance(a, b) {
+    let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+        const cur = [i];
+        for (let j = 1; j <= b.length; j++) {
+            cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        }
+        prev = cur;
+    }
+    return prev[b.length];
+}
+
+function wordsMatch(a, b, loose) {
+    if (a === b) return true;
+    if (!loose) return false;
+    const shorter = Math.min(a.length, b.length);
+    const dist = wordEditDistance(a, b);
+    return (shorter >= 3 && dist <= 1) || (shorter >= 7 && dist <= 2);
+}
+
+/**
+ * Do two booking names probably refer to the same patron or event?
+ *
+ *   strict   - same words in the same order, ignoring case, accents, punctuation
+ *   standard - strict, or two words in common in any order ("Lopez, Maria"),
+ *              or one word in common when that is the whole of the shorter name
+ *              ("Lopez" / "Maria Lopez"), or one word in common plus an initial
+ *              that agrees ("M. Lopez" / "Maria L")
+ *   loose    - standard, but words also match with a small typo ("Jon" / "John")
+ *
+ * Unknown sensitivities are treated as 'standard'.
+ */
+function namesLookAlike(a, b, sensitivity) {
+    const wa = nameWords(a);
+    const wb = nameWords(b);
+    if (!wa.length || !wb.length) return false;
+    if (wa.join(' ') === wb.join(' ')) return true;
+    if (sensitivity === 'strict') return false;
+    const loose = sensitivity === 'loose';
+
+    // Drop filler words, unless that would leave nothing to compare.
+    const dropFiller = words => {
+        const kept = words.filter(w => !NAME_FILLER_WORDS.includes(w));
+        return kept.length ? kept : words;
+    };
+    const fa = dropFiller(wa);
+    const fb = dropFiller(wb);
+
+    // Pair up whole words (2+ letters); each word in the other name pairs once.
+    const used = fb.map(() => false);
+    const restA = [];
+    let shared = 0;
+    fa.forEach(w => {
+        const j = w.length < 2 ? -1 : fb.findIndex((v, k) => !used[k] && v.length >= 2 && wordsMatch(w, v, loose));
+        if (j >= 0) { used[j] = true; shared++; }
+        else restA.push(w);
+    });
+    if (shared === 0) return false;
+    if (shared >= 2) return true;
+    if (Math.min(fa.length, fb.length) === 1) return true;
+
+    const restB = fb.filter((v, k) => !used[k]);
+    const initialAgrees = (initials, words) =>
+        initials.some(i => i.length === 1 && words.some(w => w.length > 1 && w[0] === i));
+    return initialAgrees(restA, restB) || initialAgrees(restB, restA);
+}
+
+/**
+ * Bookings on the same resource and day whose name looks like `name`.
+ * `bookings` is a map of slot ID -> booking data (the shape of `allBookings`).
+ * Every sub-room of the day counts. Skips `excludeId` (the slot being booked)
+ * and bookings the janitor has already scrubbed. Sorted by start time.
+ *
+ * Returns [{ id, name, start, duration, subIndex }].
+ */
+function findSameDayNameMatches(name, bookings, opts) {
+    const { resId, weekKey, dayIndex, excludeId, sensitivity } = opts || {};
+    if (!bookings || !nameWords(name).length) return [];
+    const prefix = `${resId}_${weekKey}_${dayIndex}_`;
+    const matches = [];
+    Object.keys(bookings).forEach(id => {
+        if (id === excludeId || !id.startsWith(prefix)) return;
+        const b = bookings[id];
+        if (!b || b.isScrubbed || !namesLookAlike(name, b.name, sensitivity)) return;
+        const p = parseSlotId(id, resId);
+        matches.push({
+            id,
+            name: b.name,
+            start: p.startTime,
+            duration: parseFloat(b.duration) || 0,
+            subIndex: p.subRoomIndex
+        });
+    });
+    const subOrder = s => (s === null || s === undefined ? -1 : s);
+    matches.sort((x, y) => x.start - y.start || subOrder(x.subIndex) - subOrder(y.subIndex));
+    return matches;
+}
+
+// ============================================================
 // MODULE EXPORT (Node.js / Jest) — no-op in the browser
 // ============================================================
 
@@ -677,6 +801,9 @@ if (typeof module !== 'undefined' && module.exports) {
         classifyDayFullness,
         NOW_FLASH_WINDOW_HOURS,
         getNowFlashWindow,
-        getGridStartHour
+        getGridStartHour,
+        nameWords,
+        namesLookAlike,
+        findSameDayNameMatches
     };
 }

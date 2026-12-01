@@ -91,6 +91,11 @@ The app uses two collections plus a handful of singleton documents under `system
       defaultShowNotes: boolean,
       allowRecurring: boolean,
       confirmFutureBooking: boolean, // ask "is that the day you meant?" before booking tomorrow or later
+      sameDayNameCheck: boolean,     // warn when a new booking's name resembles one already booked that day
+      sameDayNameLimit: number,      // bookings allowed per patron per day before the warning shows (>= 1)
+      sameDayNameSensitivity: string,// "strict" | "standard" | "loose" (see namesLookAlike in utils.js)
+      sameDayNameMessage: string,    // custom warning text; "" = built-in default
+      sameDayNameConfirmSave: boolean, // also ask "Save anyway?" when Save is clicked
       advanceLimitEnabled: boolean,
       advanceLimitDays: number,
       advanceLimitAdminBypass: boolean,
@@ -170,6 +175,7 @@ The file is organized into labeled sections. **Search for the marker text to nav
 | ~2188 | `// --- RESIZE HANDLERS ---` | Changing booking duration by dragging the bottom edge |
 | ~2506 | `// --- RESCHEDULE MODE ---` | Multi-step rescheduling: enter mode, navigate to target day/week, click to place |
 | ~2766 | `// --- FUTURE-DATE CONFIRM ---` | `confirmFutureBooking()` gate (per-resource setting) shown before the booking modal opens for a future day |
+| ~2780 | `// --- SAME-DAY NAME WARNING ---` | Per-resource advisory note under the name field (`renderSameDayNameWarning`, `getSameDayNameHit`) and the optional save-time `#sameDayConfirmModal` |
 | ~2793 | `// --- BOOKING PRESENCE ---` | "Being booked…" overlays for other users: `presence` listener, hold write/heartbeat/clear, `computeGridBlockRect()`, `renderPresenceHolds()` |
 | ~2944 | `// --- MODAL & SAVE ---` | Booking modal (`openBookingModal`), `saveBooking()`, `saveRecurringBooking()`, recurring pattern logic |
 | ~3468 | `// --- ADMIN PANEL ---` | Admin settings UI (`loadSettingsForEditor`), resource management, sub-room editing, staffing config |
@@ -230,6 +236,9 @@ The admin settings editor never mutates the live `resources` objects while editi
 
 ### Future-Date Confirm
 When a resource has `confirmFutureBooking` on, both new-booking entry points (the slot `onclick` in `renderGrid()` and `endSelection()` for drag-to-create) route through `confirmFutureBooking(res, weekKey, dayIdx, proceed)`, which shows `#futureBookingModal` for any day after today (`getDaysFromToday` in utils.js) and only then opens the booking modal. Moves and reschedules are not gated; they have their own confirmation modals. Related: `handleResourceChange()` resets the view to today when switching from a week-view resource to a day-view one.
+
+### Same-Day Name Warning
+When a resource has `sameDayNameCheck` on, typing in the booking modal's name field (`oninput`, debounced `SAME_DAY_NAME_DEBOUNCE_MS`) runs `findSameDayNameMatches()` (utils.js) over `allBookings` for the same resource, week and day. That map already holds the whole week (week view) or every sub-room of the day (day view), so the check costs no Firestore reads and spans sub-rooms. Once the match count reaches `sameDayNameLimit`, `#sameDayNameWarning` shows the resource's `sameDayNameMessage` (or `DEFAULT_SAME_DAY_NAME_MESSAGE`) and each match's name, time and sub-room. It applies to new bookings only (`bookingModalIsNew`), skips scrubbed bookings, refreshes when the bookings listener fires, and is reset by both modal openers and `closeModal('bookingModal')`. With `sameDayNameConfirmSave`, `saveBooking()` opens `#sameDayConfirmModal` after its other validations; "Save Anyway" calls `saveBooking(true)`, and "Go Back" takes focus so a reflexive Enter doesn't save through it. Name similarity lives in `namesLookAlike()`: strict (same words in order, ignoring case, accents, punctuation), standard (adds any word order, a one-word name inside a longer one, a shared word plus an agreeing initial; filler words like "of"/"the" don't count), loose (adds one-letter typos on words of 3+ letters, two on 7+). It is advisory only: nothing is blocked or stored, and it does not look at other resources.
 
 ### Booking Presence (advisory holds)
 While the booking modal is open on an empty slot, the tab writes a hold to `presence/{sessionId}` (`setPresenceHold`), refreshes it every `PRESENCE_HEARTBEAT_MS`, and deletes it in `closeModal('bookingModal')` (`clearPresenceHold`). `ensurePresenceListener(resId)` (called from `loadBookingsForCurrentView()`) subscribes to holds for the current resource only; `renderPresenceHolds()` draws them as `.presence-hold` overlays without calling `renderGrid()`, using the layout `renderGrid()` stashes in `lastGridLayout`. Firestore cannot detect a closed tab, so holds older than `PRESENCE_TTL_MS` are ignored (`isPresenceHoldFresh`) and ones older than `PRESENCE_PURGE_MS` are deleted by whoever sees them. Holds never block anything, and every presence failure is swallowed so booking works even if the `presence` rule is not deployed.
@@ -329,6 +338,7 @@ Tests cover the pure utility functions in `utils.js` (one `describe` group per e
 - Alt+N highlight window (`getNowFlashWindow`)
 - Grid start hour, skipping closed days (`getGridStartHour`)
 - Stats display helpers (`formatHoursFraction`, `classifyDayFullness`)
+- Same-day name matching (`nameWords`, `namesLookAlike`, `findSameDayNameMatches`)
 
 ### Adding new tests
 

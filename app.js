@@ -400,6 +400,7 @@ const firebaseConfig = {
                     allBookings[doc.id] = doc.data(); 
                 });
                 renderGrid();
+                renderSameDayNameWarning(); // someone else may have just booked the same name
             }, (error) => {
                 console.error("Data fetch error:", error);
                 showToast("Sync Error: " + error.message, "error");
@@ -2213,6 +2214,7 @@ const firebaseConfig = {
     }
     
     function openBookingModalWithDuration(slotId, subIndex, presetDuration) {
+        resetSameDayNameWarning();
         const modal = document.getElementById('bookingModal');
         const res = resources.find(r => r.id === currentResId);
         
@@ -2958,6 +2960,96 @@ const firebaseConfig = {
         if (action) action();
     }
 
+    // --- SAME-DAY NAME WARNING ---
+    // Optional per-resource check (`sameDayNameCheck`): while a NEW booking's name is
+    // typed, look through the bookings already loaded for that day (allBookings holds
+    // the whole week in week view and every sub-room of the day in day view, so this
+    // costs no Firestore reads) for a similar name, via findSameDayNameMatches() in
+    // utils.js. Once a match count reaches `sameDayNameLimit`, an advisory note appears
+    // under the name field. With `sameDayNameConfirmSave`, saveBooking() also asks
+    // before writing. Nothing is blocked and nothing is stored.
+    const SAME_DAY_NAME_DEBOUNCE_MS = 250;
+    const DEFAULT_SAME_DAY_NAME_MESSAGE = 'Please double-check whether this patron already has a reservation this day.';
+    let sameDayNameTimer = null;
+
+    // Matches for the booking modal as it stands, or null when there is nothing to
+    // warn about (setting off, existing booking, modal closed, under the limit).
+    function getSameDayNameHit() {
+        const res = resources.find(r => r.id === currentResId);
+        if (!res || !res.sameDayNameCheck || !bookingModalIsNew) return null;
+        if (document.getElementById('bookingModal').style.display !== 'flex') return null;
+        const slotId = document.getElementById('slotId').value;
+        const p = parseSlotId(slotId, res.id);
+        const matches = findSameDayNameMatches(document.getElementById('bookName').value, allBookings, {
+            resId: res.id,
+            weekKey: p.weekKey,
+            dayIndex: p.dayIndex,
+            excludeId: slotId,
+            sensitivity: res.sameDayNameSensitivity || 'standard'
+        });
+        const limit = Math.max(1, parseInt(res.sameDayNameLimit, 10) || 1);
+        if (matches.length < limit) return null;
+        return { res, matches, limit, weekKey: p.weekKey, dayIndex: p.dayIndex };
+    }
+
+    // "Maria Lopez · 2:00pm to 3:00pm · Room B" list items (escaped).
+    function sameDayMatchItems(hit) {
+        const res = hit.res;
+        const dayEnd = res.hours[(hit.dayIndex * 2) + 1];
+        const showRooms = res.viewMode === 'day' && Array.isArray(res.subRooms) && res.subRooms.length > 0;
+        return hit.matches.map(m => {
+            const end = formatCosmeticTime(m.start + m.duration, dayEnd, res.cosmeticCloseMinutes || 0);
+            const room = (showRooms && m.subIndex !== null) ? ` · ${escapeHtml(getSubRoomName(res, m.subIndex))}` : '';
+            return `<li><strong>${escapeHtml(m.name)}</strong> · ${formatTime(m.start)} to ${end}${room}</li>`;
+        }).join('');
+    }
+
+    function renderSameDayNameWarning() {
+        const box = document.getElementById('sameDayNameWarning');
+        const hit = getSameDayNameHit();
+        if (!hit) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+        const msg = (hit.res.sameDayNameMessage || '').trim() || DEFAULT_SAME_DAY_NAME_MESSAGE;
+        box.innerHTML = `<div class="same-day-msg">${escapeHtml(msg)}</div><ul class="same-day-list">${sameDayMatchItems(hit)}</ul>`;
+        box.classList.remove('hidden');
+    }
+
+    function scheduleSameDayNameCheck() {
+        clearTimeout(sameDayNameTimer);
+        sameDayNameTimer = setTimeout(renderSameDayNameWarning, SAME_DAY_NAME_DEBOUNCE_MS);
+    }
+
+    function resetSameDayNameWarning() {
+        clearTimeout(sameDayNameTimer);
+        const box = document.getElementById('sameDayNameWarning');
+        box.classList.add('hidden');
+        box.innerHTML = '';
+    }
+
+    // Save-time confirmation (`sameDayNameConfirmSave`). "Go Back" gets focus so a
+    // reflexive second Enter doesn't save straight through the question.
+    function openSameDayConfirm(hit) {
+        const date = new Date(hit.weekKey + 'T00:00:00');
+        date.setDate(date.getDate() + hit.dayIndex);
+        const dateStr = date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+        const n = hit.matches.length;
+        document.getElementById('sameDayConfirmText').textContent =
+            `A similar name already has ${n} ${n === 1 ? 'booking' : 'bookings'} on ${dateStr}. ` +
+            `This resource allows ${hit.limit} per patron per day.`;
+        document.getElementById('sameDayConfirmList').innerHTML = sameDayMatchItems(hit);
+        document.getElementById('sameDayConfirmModal').style.display = 'flex';
+        document.getElementById('btnSameDayGoBack').focus();
+    }
+
+    function proceedSameDayConfirm() {
+        closeModal('sameDayConfirmModal');
+        saveBooking(true);
+    }
+
+    function cancelSameDayConfirm() {
+        closeModal('sameDayConfirmModal');
+        document.getElementById('bookName').focus();
+    }
+
     // --- BOOKING PRESENCE ---
     // Shows other users that someone has an empty slot open in the booking modal.
     // Each browser tab owns one document in the `presence` collection (ID = a random
@@ -3114,6 +3206,7 @@ const firebaseConfig = {
     // saveRecurringBooking() for repeating series, and recurring date pattern logic.
     function openBookingModal(slotId, data, subIdx) {
         const modal = document.getElementById('bookingModal');
+        resetSameDayNameWarning();
         const res = resources.find(r => r.id === currentResId);
         
         const prefix = res.id + "_";
@@ -3298,7 +3391,7 @@ const firebaseConfig = {
         else clearPresenceHold();
     }
 
-    async function saveBooking() {
+    async function saveBooking(skipSameDayConfirm) {
         const slotId = document.getElementById('slotId').value;
         const name = document.getElementById('bookName').value;
         const duration = parseFloat(document.getElementById('bookDuration').value);
@@ -3349,6 +3442,17 @@ const firebaseConfig = {
         const conflict = checkTimeConflict(start, duration, dayIdx, subIdx, allBookings, res.id, weekKey, slotId);
         if (conflict.hasConflict) {
             return showToast("Conflict: Time overlaps with another booking.", "error");
+        }
+
+        // Optional same-day name check: ask before saving a new booking whose name
+        // matches one already booked that day (also covers a recurring series' first date).
+        if (skipSameDayConfirm !== true) {
+            const sameDayHit = getSameDayNameHit();
+            if (sameDayHit && sameDayHit.res.sameDayNameConfirmSave) {
+                renderSameDayNameWarning(); // bring the note up to date behind the dialog
+                openSameDayConfirm(sameDayHit);
+                return;
+            }
         }
         
         const showNotes = document.getElementById('bookShowNotes').checked;
@@ -3694,6 +3798,12 @@ const firebaseConfig = {
         document.getElementById('editAnonymityBuffer').value = r.anonymityBufferMonths || 0;
         document.getElementById('editAllowRecurring').checked = r.allowRecurring || false;
         document.getElementById('editConfirmFutureBooking').checked = r.confirmFutureBooking || false;
+        document.getElementById('editSameDayNameCheck').checked = r.sameDayNameCheck || false;
+        document.getElementById('editSameDayNameLimit').value = r.sameDayNameLimit || 1;
+        document.getElementById('editSameDayNameSensitivity').value = r.sameDayNameSensitivity || 'standard';
+        document.getElementById('editSameDayNameMessage').value = r.sameDayNameMessage || '';
+        document.getElementById('editSameDayNameConfirmSave').checked = r.sameDayNameConfirmSave || false;
+        toggleSameDayNameConfig();
         document.getElementById('editUseQuarterHour').checked = r.useQuarterHour || false;
 
         // Load Sidebar Settings
@@ -3765,6 +3875,11 @@ const firebaseConfig = {
             anonymityBufferMonths: document.getElementById('editAnonymityBuffer').value,
             allowRecurring: document.getElementById('editAllowRecurring').checked,
             confirmFutureBooking: document.getElementById('editConfirmFutureBooking').checked,
+            sameDayNameCheck: document.getElementById('editSameDayNameCheck').checked,
+            sameDayNameLimit: document.getElementById('editSameDayNameLimit').value,
+            sameDayNameSensitivity: document.getElementById('editSameDayNameSensitivity').value,
+            sameDayNameMessage: document.getElementById('editSameDayNameMessage').value,
+            sameDayNameConfirmSave: document.getElementById('editSameDayNameConfirmSave').checked,
             useQuarterHour: document.getElementById('editUseQuarterHour').checked,
             enableSidebar: document.getElementById('editEnableSidebar').checked,
             sidebarText: document.getElementById('editSidebarText').value,
@@ -4116,6 +4231,11 @@ const firebaseConfig = {
         const container = document.getElementById('sidebarTextConfig');
         if (isEnabled) container.classList.remove('hidden');
         else container.classList.add('hidden');
+    }
+
+    function toggleSameDayNameConfig() {
+        const isEnabled = document.getElementById('editSameDayNameCheck').checked;
+        document.getElementById('sameDayNameConfig').classList.toggle('hidden', !isEnabled);
     }
 
     function toggleAdvanceLimitConfig() {
@@ -4867,6 +4987,11 @@ const firebaseConfig = {
                 advanceLimitAdminBypass: false,
                 allowRecurring: false,
                 confirmFutureBooking: false,
+                sameDayNameCheck: false,
+                sameDayNameLimit: 1,
+                sameDayNameSensitivity: 'standard',
+                sameDayNameMessage: '',
+                sameDayNameConfirmSave: false,
                 anonymityBufferMonths: 0
             };
             
@@ -4924,6 +5049,11 @@ const firebaseConfig = {
                 advanceLimitAdminBypass: false,
                 allowRecurring: false,
                 confirmFutureBooking: false,
+                sameDayNameCheck: false,
+                sameDayNameLimit: 1,
+                sameDayNameSensitivity: 'standard',
+                sameDayNameMessage: '',
+                sameDayNameConfirmSave: false,
                 anonymityBufferMonths: 0
             };
             try { 
@@ -4969,6 +5099,11 @@ const firebaseConfig = {
                 pendingNewResource.adminOnly = source.adminOnly || false;
                 pendingNewResource.allowRecurring = source.allowRecurring || false;
                 pendingNewResource.confirmFutureBooking = source.confirmFutureBooking || false;
+                pendingNewResource.sameDayNameCheck = source.sameDayNameCheck || false;
+                pendingNewResource.sameDayNameLimit = source.sameDayNameLimit || 1;
+                pendingNewResource.sameDayNameSensitivity = source.sameDayNameSensitivity || 'standard';
+                pendingNewResource.sameDayNameMessage = source.sameDayNameMessage || '';
+                pendingNewResource.sameDayNameConfirmSave = source.sameDayNameConfirmSave || false;
                 pendingNewResource.anonymityBufferMonths = source.anonymityBufferMonths || 0;
                 pendingNewResource.colorPalette = source.colorPalette || 'default';
             }
@@ -5119,6 +5254,11 @@ const firebaseConfig = {
         target.anonymityBufferMonths = parseInt(document.getElementById('editAnonymityBuffer').value, 10) || 0;
         target.allowRecurring = document.getElementById('editAllowRecurring').checked;
         target.confirmFutureBooking = document.getElementById('editConfirmFutureBooking').checked;
+        target.sameDayNameCheck = document.getElementById('editSameDayNameCheck').checked;
+        target.sameDayNameLimit = Math.max(1, parseInt(document.getElementById('editSameDayNameLimit').value, 10) || 1);
+        target.sameDayNameSensitivity = document.getElementById('editSameDayNameSensitivity').value;
+        target.sameDayNameMessage = document.getElementById('editSameDayNameMessage').value.trim();
+        target.sameDayNameConfirmSave = document.getElementById('editSameDayNameConfirmSave').checked;
         target.useQuarterHour = document.getElementById('editUseQuarterHour').checked;
 
         // Save Sidebar Settings
@@ -5528,7 +5668,7 @@ const firebaseConfig = {
 
     function closeModal(id) {
         document.getElementById(id).style.display = 'none';
-        if (id === 'bookingModal') clearPresenceHold();
+        if (id === 'bookingModal') { clearPresenceHold(); resetSameDayNameWarning(); }
         if (id === 'futureBookingModal') pendingFutureBookingAction = null;
         if (id === 'statsModal') hideStatsTip();
     }
@@ -5538,6 +5678,7 @@ const firebaseConfig = {
         if (e.key !== 'Escape') return;
         // Order matters: check child/confirmation modals first, then parent modals
         const modalPriority = [
+            'sameDayConfirmModal',
             'futureBookingModal',
             'seriesDeleteModal',
             'rescheduleConfirmModal',

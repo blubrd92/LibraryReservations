@@ -1,5 +1,8 @@
 const {
     getGridStartHour,
+    nameWords,
+    namesLookAlike,
+    findSameDayNameMatches,
     formatTime,
     formatDateISO,
     formatDateShort,
@@ -1050,5 +1053,128 @@ describe('getGridStartHour', () => {
     });
     test('falls back to 9 when every day is closed, like renderGrid()', () => {
         expect(getGridStartHour([0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0])).toBe(9);
+    });
+});
+
+describe('nameWords', () => {
+    test('lowercases, strips accents and punctuation', () => {
+        expect(nameWords('  José   García-López ')).toEqual(['jose', 'garcia', 'lopez']);
+        expect(nameWords('Lopez, M.')).toEqual(['lopez', 'm']);
+    });
+    test("drops apostrophes instead of splitting on them", () => {
+        expect(nameWords("O'Brien")).toEqual(['obrien']);
+        expect(nameWords('O\u2019Brien')).toEqual(['obrien']);
+    });
+    test('keeps non-Latin letters', () => {
+        expect(nameWords('Đặng Thị')).toEqual(['đang', 'thi']);
+        expect(nameWords('王 小明')).toEqual(['王', '小明']);
+    });
+    test('empty or non-string input gives no words', () => {
+        expect(nameWords('')).toEqual([]);
+        expect(nameWords('  ...  ')).toEqual([]);
+        expect(nameWords(null)).toEqual([]);
+        expect(nameWords(42)).toEqual([]);
+    });
+});
+
+describe('namesLookAlike', () => {
+    test('strict: same words in order, ignoring case, accents, punctuation', () => {
+        expect(namesLookAlike('Maria Lopez', 'maria  lopez', 'strict')).toBe(true);
+        expect(namesLookAlike('María López', 'Maria Lopez.', 'strict')).toBe(true);
+        expect(namesLookAlike('Lopez, Maria', 'Maria Lopez', 'strict')).toBe(false);
+        expect(namesLookAlike('M. Lopez', 'Maria Lopez', 'strict')).toBe(false);
+    });
+    test('standard: any word order', () => {
+        expect(namesLookAlike('Lopez, Maria', 'Maria Lopez', 'standard')).toBe(true);
+    });
+    test('standard: extra words still match on two shared words', () => {
+        expect(namesLookAlike('Maria Lopez (tutoring)', 'Maria Lopez', 'standard')).toBe(true);
+        expect(namesLookAlike('Maria Lopez Garcia', 'Maria Garcia', 'standard')).toBe(true);
+    });
+    test('standard: initials agree with a shared surname or first name', () => {
+        expect(namesLookAlike('M. Lopez', 'Maria Lopez', 'standard')).toBe(true);
+        expect(namesLookAlike('Maria Lopez', 'Lopez, M', 'standard')).toBe(true);
+        expect(namesLookAlike('Maria L.', 'Maria Lopez', 'standard')).toBe(true);
+        expect(namesLookAlike('C. Lopez', 'Maria Lopez', 'standard')).toBe(false);
+    });
+    test('standard: a one-word name matches a longer name containing it', () => {
+        expect(namesLookAlike('Lopez', 'Maria Lopez', 'standard')).toBe(true);
+        expect(namesLookAlike('maria', 'Maria Lopez', 'standard')).toBe(true);
+    });
+    test('standard: one shared word between two full names is not enough', () => {
+        expect(namesLookAlike('Maria Lopez', 'Maria Chen', 'standard')).toBe(false);
+        expect(namesLookAlike('Maria Lopez', 'Carlos Lopez', 'standard')).toBe(false);
+    });
+    test('standard: filler words do not count as shared', () => {
+        expect(namesLookAlike('Friends of the Library', 'Friends of San Rafael', 'standard')).toBe(false);
+        expect(namesLookAlike('Friends of the Library', 'friends of library', 'standard')).toBe(true);
+    });
+    test('standard: a lone initial never matches by itself', () => {
+        expect(namesLookAlike('M', 'Maria Lopez', 'standard')).toBe(false);
+    });
+    test('standard: typos do not match', () => {
+        expect(namesLookAlike('Jon Smith', 'John Smith', 'standard')).toBe(false);
+    });
+    test('loose: small typos match', () => {
+        expect(namesLookAlike('Jon Smith', 'John Smith', 'loose')).toBe(true);
+        expect(namesLookAlike('Lopes, Maria', 'Maria Lopez', 'loose')).toBe(true);
+        expect(namesLookAlike('Christopher Nguyen', 'Kristopher Nguyen', 'loose')).toBe(true);
+    });
+    test('loose: very short words still need to be exact', () => {
+        expect(namesLookAlike('Al Smith', 'Ed Smith', 'loose')).toBe(false);
+    });
+    test('unknown sensitivity behaves like standard', () => {
+        expect(namesLookAlike('Lopez, Maria', 'Maria Lopez')).toBe(true);
+        expect(namesLookAlike('Jon Smith', 'John Smith', 'bogus')).toBe(false);
+    });
+    test('empty names never match', () => {
+        expect(namesLookAlike('', 'Maria Lopez', 'loose')).toBe(false);
+        expect(namesLookAlike('Maria Lopez', undefined, 'loose')).toBe(false);
+    });
+});
+
+describe('findSameDayNameMatches', () => {
+    const bookings = {
+        'res-a_2026-11-29_2_10': { name: 'Maria Lopez', duration: 1 },
+        'res-a_2026-11-29_2_14_1': { name: 'lopez, maria', duration: 2 },
+        'res-a_2026-11-29_2_9_0': { name: 'M. Lopez', duration: 0.5 },
+        'res-a_2026-11-29_2_15_0': { name: 'Carlos Lopez', duration: 1 },
+        'res-a_2026-11-29_2_16_0': { name: 'Anonymized Patron', duration: 1, isScrubbed: true },
+        'res-a_2026-11-29_3_10': { name: 'Maria Lopez', duration: 1 },          // other day
+        'res-a_2026-12-06_2_10': { name: 'Maria Lopez', duration: 1 },          // other week
+        'res-b_2026-11-29_2_10': { name: 'Maria Lopez', duration: 1 }           // other resource
+    };
+    const opts = { resId: 'res-a', weekKey: '2026-11-29', dayIndex: 2, excludeId: 'res-a_2026-11-29_2_12_0' };
+
+    test('finds similar names on the same resource and day, across sub-rooms, sorted by time', () => {
+        const m = findSameDayNameMatches('Maria Lopez', bookings, opts);
+        expect(m.map(x => x.id)).toEqual([
+            'res-a_2026-11-29_2_9_0',
+            'res-a_2026-11-29_2_10',
+            'res-a_2026-11-29_2_14_1'
+        ]);
+        expect(m[0]).toEqual({ id: 'res-a_2026-11-29_2_9_0', name: 'M. Lopez', start: 9, duration: 0.5, subIndex: 0 });
+        expect(m[1].subIndex).toBeNull();
+    });
+    test('respects sensitivity', () => {
+        const m = findSameDayNameMatches('Maria Lopez', bookings, { ...opts, sensitivity: 'strict' });
+        expect(m.map(x => x.id)).toEqual(['res-a_2026-11-29_2_10']);
+    });
+    test('skips the slot being booked', () => {
+        const m = findSameDayNameMatches('Maria Lopez', bookings, { ...opts, excludeId: 'res-a_2026-11-29_2_10' });
+        expect(m.map(x => x.id)).not.toContain('res-a_2026-11-29_2_10');
+    });
+    test('skips scrubbed bookings', () => {
+        expect(findSameDayNameMatches('Anonymized Patron', bookings, opts)).toEqual([]);
+    });
+    test('does not confuse day 1 with days 10+ style prefixes', () => {
+        const m = findSameDayNameMatches('Maria Lopez', { 'res-a_2026-11-29_1_10': { name: 'Maria Lopez', duration: 1 } },
+            { ...opts, dayIndex: 1 });
+        expect(m).toHaveLength(1);
+    });
+    test('empty name or no bookings gives no matches', () => {
+        expect(findSameDayNameMatches('', bookings, opts)).toEqual([]);
+        expect(findSameDayNameMatches('Maria Lopez', null, opts)).toEqual([]);
+        expect(findSameDayNameMatches('Maria Lopez', {}, opts)).toEqual([]);
     });
 });
