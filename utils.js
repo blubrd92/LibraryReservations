@@ -690,7 +690,7 @@ function wordsMatch(a, b, loose) {
  *   standard - strict, or two words in common in any order ("Lopez, Maria"),
  *              or one word in common when that is the whole of the shorter name
  *              ("Lopez" / "Maria Lopez"), or one word in common plus an initial
- *              that agrees ("M. Lopez" / "Maria L")
+ *              that agrees ("Maria L" / "Maria Lopez" / "Maria L (tutoring)")
  *   loose    - standard, but words also match with a small typo ("Jon" / "John")
  *
  * Unknown sensitivities are treated as 'standard'.
@@ -725,8 +725,10 @@ function namesLookAlike(a, b, sensitivity) {
     if (Math.min(fa.length, fb.length) === 1) return true;
 
     const restB = fb.filter((v, k) => !used[k]);
+    // A lone initial agrees with a word starting with that letter, or with the
+    // same lone initial ("Maria L" / "Maria L (tutoring)" / "L. Maria").
     const initialAgrees = (initials, words) =>
-        initials.some(i => i.length === 1 && words.some(w => w.length > 1 && w[0] === i));
+        initials.some(i => i.length === 1 && words.some(w => w[0] === i));
     return initialAgrees(restA, restB) || initialAgrees(restB, restA);
 }
 

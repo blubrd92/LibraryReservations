@@ -1097,6 +1097,24 @@ describe('namesLookAlike', () => {
         expect(namesLookAlike('Maria L.', 'Maria Lopez', 'standard')).toBe(true);
         expect(namesLookAlike('C. Lopez', 'Maria Lopez', 'standard')).toBe(false);
     });
+    test('first name + last initial (the desk convention)', () => {
+        // matches
+        expect(namesLookAlike('Maria L', 'Maria L', 'strict')).toBe(true);
+        expect(namesLookAlike('Maria L.', 'maria l', 'strict')).toBe(true);
+        expect(namesLookAlike('Maria L', 'Maria L (tutoring)', 'standard')).toBe(true);
+        expect(namesLookAlike('Maria L - 2 people', 'Maria L', 'standard')).toBe(true);
+        expect(namesLookAlike('Maria L', 'L. Maria', 'standard')).toBe(true);
+        expect(namesLookAlike('Maria L', 'Maria Lopez', 'standard')).toBe(true);
+        expect(namesLookAlike('Maria L', 'Mario L', 'loose')).toBe(true);
+        // different initial or different first name: no match
+        expect(namesLookAlike('Maria L', 'Maria C', 'standard')).toBe(false);
+        expect(namesLookAlike('Maria L', 'Maria C (tutoring)', 'loose')).toBe(false);
+        expect(namesLookAlike('Maria L', 'Maria Chen', 'standard')).toBe(false);
+        expect(namesLookAlike('Maria L', 'Carlos L', 'loose')).toBe(false);
+        expect(namesLookAlike('Maria L', 'Mario L', 'standard')).toBe(false);
+        // strict stays strict
+        expect(namesLookAlike('Maria L', 'Maria L (tutoring)', 'strict')).toBe(false);
+    });
     test('standard: a one-word name matches a longer name containing it', () => {
         expect(namesLookAlike('Lopez', 'Maria Lopez', 'standard')).toBe(true);
         expect(namesLookAlike('maria', 'Maria Lopez', 'standard')).toBe(true);
