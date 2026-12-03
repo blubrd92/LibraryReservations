@@ -33,7 +33,7 @@ const {
     isPresenceHoldFresh,
     STATS_FULL_DAY_PCT,
     STATS_QUIET_DAY_FRACTION,
-    formatHoursFraction,
+    formatHoursDecimal,
     getQuietDayCutoff,
     classifyDayFullness,
     monthCalendarCells,
@@ -959,34 +959,32 @@ describe('isPresenceHoldFresh', () => {
     });
 });
 
-describe('formatHoursFraction', () => {
+describe('formatHoursDecimal', () => {
     test('whole hours stay plain', () => {
-        expect(formatHoursFraction(3)).toBe('3');
-        expect(formatHoursFraction(0)).toBe('0');
+        expect(formatHoursDecimal(3)).toBe('3');
+        expect(formatHoursDecimal(0)).toBe('0');
     });
-    test('quarter hours become fractions', () => {
-        expect(formatHoursFraction(5.75)).toBe('5\u00BE');
-        expect(formatHoursFraction(1.25)).toBe('1\u00BC');
-        expect(formatHoursFraction(8.5)).toBe('8\u00BD');
+    test('quarter hours are exact, not rounded to one place', () => {
+        expect(formatHoursDecimal(5.75)).toBe('5.75');
+        expect(formatHoursDecimal(1.25)).toBe('1.25');
+        expect(formatHoursDecimal(8.5)).toBe('8.5');
     });
-    test('under an hour shows the fraction alone', () => {
-        expect(formatHoursFraction(0.5)).toBe('\u00BD');
-        expect(formatHoursFraction(0.25)).toBe('\u00BC');
+    test('under an hour keeps the leading zero', () => {
+        expect(formatHoursDecimal(0.5)).toBe('0.5');
+        expect(formatHoursDecimal(0.25)).toBe('0.25');
     });
-    test('large totals keep the fraction', () => {
-        expect(formatHoursFraction(150.75)).toBe('150\u00BE');
+    test('large totals get a thousands separator', () => {
+        expect(formatHoursDecimal(150.75)).toBe('150.75');
+        expect(formatHoursDecimal(1240.5)).toBe('1,240.5');
     });
-    test('float noise from summing quarters still reads as a quarter', () => {
-        expect(formatHoursFraction(0.1 + 0.2 + 0.2 + 0.25)).toBe('\u00BE');
-    });
-    test('non-quarter values fall back to two decimals', () => {
-        expect(formatHoursFraction(3.6)).toBe('3.6');
-        expect(formatHoursFraction(2.333333)).toBe('2.33');
+    test('float noise from summing durations never shows', () => {
+        expect(formatHoursDecimal(0.1 + 0.2 + 0.2 + 0.25)).toBe('0.75');
+        expect(formatHoursDecimal(2.333333)).toBe('2.33');
     });
     test('non-numbers give an empty string', () => {
-        expect(formatHoursFraction(NaN)).toBe('');
-        expect(formatHoursFraction(undefined)).toBe('');
-        expect(formatHoursFraction('5')).toBe('');
+        expect(formatHoursDecimal(NaN)).toBe('');
+        expect(formatHoursDecimal(undefined)).toBe('');
+        expect(formatHoursDecimal('5')).toBe('');
     });
 });
 

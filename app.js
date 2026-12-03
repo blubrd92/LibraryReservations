@@ -6264,7 +6264,7 @@ const firebaseConfig = {
         const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June',
                              'July', 'August', 'September', 'October', 'November', 'December'];
         const plural = (n, w) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`;
-        const hrs = v => formatHoursFraction(v);
+        const hrs = v => formatHoursDecimal(v);
         const showHours = statsDayLabel === 'hours';
 
         // Legend: the quiet line is stated as the number it actually is.
@@ -6363,18 +6363,23 @@ const firebaseConfig = {
         const chrome = (days.getBoundingClientRect().top - card.getBoundingClientRect().top) + dow.offsetHeight + CELL_GAP + padBottom;
         const width = cal.clientWidth;
         const height = body.clientHeight - document.querySelector('.stats-grid-head').offsetHeight - BOTTOM;
+        // A layout only counts if its text fits: the month header line ("18% full
+        // so far") needs MIN_CARD_W, and in Hours mode a cell needs room for "3.75".
+        const MIN_CARD_W = 165, MIN_HOURS_CELL_W = 22;
         let best = null;
         [6, 4, 3].forEach(cols => {
             const rows = 12 / cols;
-            const cellW = ((width - GAP * (cols - 1)) / cols - padX - CELL_GAP * 6) / 7;
+            const cardW = (width - GAP * (cols - 1)) / cols;
+            const cellW = (cardW - padX - CELL_GAP * 6) / 7;
             const cellH = ((height - GAP * (rows - 1)) / rows - chrome - CELL_GAP * 5) / 6;
-            const score = Math.min(cellW, cellH * 1.3); // cells may be a little wider than tall
+            const fits = cardW >= MIN_CARD_W && (statsDayLabel !== 'hours' || cellW >= MIN_HOURS_CELL_W);
+            const score = Math.min(cellW, cellH * 1.3) + (fits ? 1000 : 0); // cells may be a little wider than tall
             if (!best || score > best.score) best = { cols, cellW, cellH, score };
         });
         const cellH = Math.max(MIN_CELL, Math.min(MAX_CELL, Math.floor(best.cellH)));
         cal.style.setProperty('--sc-cols', best.cols);
         cal.style.setProperty('--sc-cell-h', cellH + 'px');
-        // Hours like "10½" need room; shrink the type when cells are small.
+        // Hours like "10.25" need room; shrink the type when cells are small.
         cal.classList.toggle('sc-tight', best.cellW < 27 || cellH < 20);
     }
 
@@ -6935,7 +6940,7 @@ const firebaseConfig = {
             if (util > busiestMonthUtil) { busiestMonthUtil = util; busiestMonthIdx = i; }
         }
         if (busiestMonthIdx >= 0) {
-            setStatsTile('statsBusiestMonth', MONTHS[busiestMonthIdx], `${Math.round(busiestMonthUtil)}% full · ${formatHoursFraction(monthlyTotalsYtd[busiestMonthIdx])}h`);
+            setStatsTile('statsBusiestMonth', MONTHS[busiestMonthIdx], `${Math.round(busiestMonthUtil)}% full · ${formatHoursDecimal(monthlyTotalsYtd[busiestMonthIdx])}h`);
         } else {
             setStatsTile('statsBusiestMonth', '-', '');
         }

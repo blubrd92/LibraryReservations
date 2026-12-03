@@ -578,20 +578,17 @@ const STATS_FULL_DAY_PCT = 75;
 const STATS_QUIET_DAY_FRACTION = 0.5;
 
 /**
- * Format hours with quarter-hour fractions: 5.75 -> "5¾", 0.5 -> "½", 3 -> "3".
- * Values that are not whole quarters fall back to at most two decimals.
+ * Format hours as a plain decimal, exact to the quarter hour: 5.75 -> "5.75",
+ * 8.5 -> "8.5", 3 -> "3", 1240.5 -> "1,240.5". At most two decimals, so float
+ * noise from summing durations never shows.
  *
  * @param {number} hours
  * @returns {string}
  */
-function formatHoursFraction(hours) {
+function formatHoursDecimal(hours) {
     if (typeof hours !== 'number' || !isFinite(hours)) return '';
-    const quarters = Math.round(hours * 4);
-    if (Math.abs(quarters - hours * 4) > 1e-6) return String(parseFloat(hours.toFixed(2)));
-    const whole = Math.floor(quarters / 4);
-    const frac = ['', '\u00BC', '\u00BD', '\u00BE'][quarters % 4];
-    if (whole === 0) return frac || '0';
-    return whole + frac;
+    const v = parseFloat(hours.toFixed(2)) || 0; // || 0 turns -0 into 0
+    return v.toLocaleString('en-US', { maximumFractionDigits: 2 });
 }
 
 /**
@@ -844,7 +841,7 @@ if (typeof module !== 'undefined' && module.exports) {
         isPresenceHoldFresh,
         STATS_FULL_DAY_PCT,
         STATS_QUIET_DAY_FRACTION,
-        formatHoursFraction,
+        formatHoursDecimal,
         getQuietDayCutoff,
         classifyDayFullness,
         monthCalendarCells,
