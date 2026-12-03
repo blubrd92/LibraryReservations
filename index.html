@@ -665,22 +665,23 @@
         <div class="stats-body">
             <div id="statsGridContainer">
                 <div class="stats-grid-head">
-                    <div class="stats-grid-title">Hours booked per day</div>
-                    <div class="stats-grid-legend">
-                        <span class="sg-swatch sg-full"></span><span>75%+ full</span>
-                        <span class="sg-legend-gap"></span>
-                        <span class="sg-swatch sg-quiet"></span><span>30% full or less</span>
-                        <span class="sg-legend-gap"></span>
-                        <span class="sg-swatch sg-closed"></span><span>Closed</span>
-                        <span class="sg-legend-gap"></span>
-                        <span class="sg-swatch sg-today"></span><span>Today</span>
+                    <div class="stats-grid-title">Hours booked, month by month</div>
+                    <div class="stats-grid-tools">
+                        <div class="stats-grid-legend">
+                            <span class="sg-swatch sg-full"></span><span>75%+ full</span>
+                            <span id="statsQuietLegend" class="sc-legend-item"><span class="sg-legend-gap"></span><span class="sg-swatch sg-quiet"></span><span id="statsQuietLegendText"></span></span>
+                            <span class="sg-legend-gap"></span>
+                            <span class="sg-swatch sg-closed"></span><span>Closed</span>
+                            <span class="sg-legend-gap"></span>
+                            <span class="sg-swatch sg-today"></span><span>Today</span>
+                        </div>
+                        <div class="sc-label-toggle" role="group" aria-label="Show in each day">
+                            <button id="statsDayLabelDates" class="active" aria-pressed="true" onclick="setStatsDayLabel('dates')">Dates</button>
+                            <button id="statsDayLabelHours" aria-pressed="false" onclick="setStatsDayLabel('hours')">Hours</button>
+                        </div>
                     </div>
                 </div>
-                <table id="statsGrid" class="stats-table">
-                    <thead id="statsGridHead"></thead>
-                    <tbody id="statsGridBody"></tbody>
-                    <tfoot id="statsGridFoot"></tfoot>
-                </table>
+                <div id="statsCalendar" class="stats-calendar"></div>
             </div>
 
             <div id="statsChartContainer" class="stats-chart-container" style="display: none;">

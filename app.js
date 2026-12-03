@@ -6238,22 +6238,144 @@ const firebaseConfig = {
         modal.addEventListener('mouseleave', hideStatsTip);
     })();
 
-    // Size the year grid's rows so all 31 days fit the space under the pinned
-    // summary without scrolling. Rows stop shrinking at a readable floor; below
-    // that (short windows) the body scrolls and the header/totals stay stuck.
+    // --- Stats year calendar ---
+    // The Grid view: twelve month cards laid out like wall calendars. Each
+    // card leads with the month's total (the number staff copy into reports);
+    // days are secondary, as color plus either the date or the hours.
+    let statsCalendarModel = null;   // per-day records + month totals, set by renderStatsGrid()
+    let statsDayLabel = 'dates';     // what each day cell shows: 'dates' or 'hours'
+
+    function setStatsDayLabel(mode) {
+        statsDayLabel = mode === 'hours' ? 'hours' : 'dates';
+        ['dates', 'hours'].forEach(m => {
+            const btn = document.getElementById('statsDayLabel' + (m === 'dates' ? 'Dates' : 'Hours'));
+            btn.classList.toggle('active', m === statsDayLabel);
+            btn.setAttribute('aria-pressed', m === statsDayLabel ? 'true' : 'false');
+        });
+        hideStatsTip();
+        drawStatsCalendar();
+    }
+
+    function drawStatsCalendar() {
+        const el = document.getElementById('statsCalendar');
+        const mdl = statsCalendarModel;
+        if (!el || !mdl) return;
+        const { year, today, quiet } = mdl;
+        const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June',
+                             'July', 'August', 'September', 'October', 'November', 'December'];
+        const plural = (n, w) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`;
+        const hrs = v => formatHoursFraction(v);
+        const showHours = statsDayLabel === 'hours';
+
+        // Legend: the quiet line is stated as the number it actually is.
+        const qLegend = document.getElementById('statsQuietLegend');
+        if (quiet.cutoffPct > 0) {
+            qLegend.style.display = '';
+            document.getElementById('statsQuietLegendText').textContent = `Under ${quiet.cutoffPct}% full`;
+            qLegend.setAttribute('data-tip-h', 'Quiet for this room');
+            qLegend.setAttribute('data-tip', `A finished day with less than half of this room's usual use. `
+                + `A typical open day in ${year} was ${Math.round(quiet.medianPct)}% full, so the line sits at ${quiet.cutoffPct}%.`);
+        } else {
+            // Typical day is empty (or nothing has finished yet): an empty day is not unusual.
+            qLegend.style.display = 'none';
+        }
+
+        let html = '';
+        for (let m = 0; m < 12; m++) {
+            const total = mdl.monthlyTotals[m];
+            const bc = mdl.monthlyBookingCounts[m];
+            const ytdH = mdl.monthlyTotalsYtd[m];
+            const ytdAvail = mdl.monthlyAvailableYtd[m];
+            const upcoming = mdl.monthlyFutureHours[m];
+            const isCurrent = year === today.getFullYear() && m === today.getMonth();
+            const isFuture = new Date(year, m, 1) > today;
+            const pct = ytdAvail > 0 ? (ytdH / ytdAvail) * 100 : null;
+
+            // Header: total first, then bookings and how full the month was.
+            const totalText = total > 0 || !isFuture ? hrs(total) + 'h' : '-';
+            let pctText = '';
+            if (isFuture) pctText = total > 0 ? 'upcoming' : '';
+            else if (pct !== null) pctText = `${Math.round(pct)}% full${isCurrent ? ' so far' : ''}`;
+            let tip = `${hrs(total)} hour${total === 1 ? '' : 's'} booked · ${plural(bc, 'booking')}`;
+            if (upcoming > 0 && !isFuture) tip += `\n${hrs(upcoming)} of those hours are still upcoming`;
+            if (pct !== null) tip += `\n${isCurrent ? 'Through today: ' : ''}${pct.toFixed(1)}% of ${hrs(ytdAvail)} open hours booked`;
+            else if (isFuture) tip += '\nNot started yet';
+
+            html += `<div class="sc-month${isCurrent ? ' sc-current' : ''}${isFuture ? ' sc-upcoming' : ''}">`;
+            html += `<div class="sc-mh"${statsTipAttrs(MONTH_NAMES[m] + ' ' + year, tip)}>`
+                + `<div class="sc-mh-line"><span class="sc-mname">${MONTH_NAMES[m]}</span><span class="sc-mtotal">${totalText}</span></div>`
+                + `<div class="sc-mh-sub"><span>${plural(bc, 'booking')}</span><span>${pctText}</span></div>`
+                + `<div class="sc-mbar"><i style="width:${pct !== null ? Math.min(100, pct).toFixed(1) : 0}%"></i></div>`
+                + `</div>`;
+
+            html += '<div class="sc-days">' + ['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(d => `<div class="sc-dow">${d}</div>`).join('');
+            const recs = mdl.monthDays[m];
+            monthCalendarCells(year, m).forEach(dayNum => {
+                if (!dayNum) { html += '<div class="sc-blank"></div>'; return; }
+                const { date, stat, hours, dayAvailable, tipH } = recs[dayNum - 1];
+                const isToday = date.getTime() === today.getTime();
+                let cls, detail, label;
+                if (stat.closed) {
+                    // Named closures (holidays) get a small dot; their name is in the hover.
+                    const named = stat.reason && stat.reason !== 'Closed';
+                    cls = 'sc-closed' + (named ? ' sc-named' : '');
+                    detail = (stat.reason || 'Closed') + (hours > 0 ? ` · ${hrs(hours)}h booked` : '');
+                    label = showHours ? (hours > 0 ? hrs(hours) : '') : dayNum;
+                } else {
+                    const fullness = classifyDayFullness(hours, dayAvailable, date < today, quiet.cutoffPct);
+                    // An upcoming day that is already full stays blue; otherwise future days are outlined.
+                    cls = fullness === 'full' ? 'sc-full' : date > today ? 'sc-future' : 'sc-' + fullness;
+                    const bk = stat.bookingCount;
+                    const dayPct = dayAvailable > 0 ? ((hours / dayAvailable) * 100).toFixed(1) : '0.0';
+                    detail = hours > 0
+                        ? `${hrs(hours)} hour${hours === 1 ? '' : 's'} · ${bk} booking${bk === 1 ? '' : 's'}\n${dayPct}% of ${hrs(dayAvailable)} open hours`
+                        : (date <= today ? 'No bookings' : 'Nothing booked yet');
+                    if (fullness === 'quiet') detail += '\nQuiet for this room';
+                    label = showHours ? (hours > 0 ? hrs(hours) : (date <= today ? '0' : '')) : dayNum;
+                }
+                html += `<div class="sc-day ${cls}${isToday ? ' sc-today' : ''}"${statsTipAttrs(tipH, detail)}>${label}</div>`;
+            });
+            html += '</div></div>';
+        }
+        el.innerHTML = html;
+        el.classList.toggle('sc-show-hours', showHours);
+        fitStatsGrid();
+    }
+
+    // Pick the card layout (6, 4 or 3 months across) that gives the biggest day
+    // cells in the space under the pinned summary, and size the cells so the
+    // whole year fits without scrolling. Cells stop shrinking at a readable
+    // floor; below that (very short windows) the body scrolls.
     function fitStatsGrid() {
         const body = document.querySelector('#statsModal .stats-body');
-        const table = document.getElementById('statsGrid');
+        const cal = document.getElementById('statsCalendar');
         const gridContainer = document.getElementById('statsGridContainer');
-        if (!body || !table || gridContainer.style.display === 'none' || body.clientHeight === 0) return;
-        const SPACING = 2, ROWS = 31, MIN_ROW = 15, MAX_ROW = 26;
-        const fixed = document.querySelector('.stats-grid-head').offsetHeight
-            + document.getElementById('statsGridHead').offsetHeight
-            + document.getElementById('statsGridFoot').offsetHeight
-            + SPACING * (ROWS + 3) + 2;
-        const rowH = Math.max(MIN_ROW, Math.min(MAX_ROW, Math.floor((body.clientHeight - fixed) / ROWS)));
-        table.style.setProperty('--sg-row-h', rowH + 'px');
-        table.classList.toggle('sg-tight', rowH < 19);
+        if (!body || !cal || gridContainer.style.display === 'none' || body.clientHeight === 0) return;
+        const card = cal.querySelector('.sc-month');
+        if (!card) return;
+        const days = card.querySelector('.sc-days');
+        const dow = card.querySelector('.sc-dow');
+        const GAP = 12, CELL_GAP = 2, BOTTOM = 12, MIN_CELL = 16, MAX_CELL = 34;
+        const cardStyle = getComputedStyle(card);
+        const padX = parseFloat(cardStyle.paddingLeft) + parseFloat(cardStyle.paddingRight) + 2;
+        const padBottom = parseFloat(cardStyle.paddingBottom) + 1;
+        // Everything in a card that is not a day row: header, bar, weekday letters, padding.
+        const chrome = (days.getBoundingClientRect().top - card.getBoundingClientRect().top) + dow.offsetHeight + CELL_GAP + padBottom;
+        const width = cal.clientWidth;
+        const height = body.clientHeight - document.querySelector('.stats-grid-head').offsetHeight - BOTTOM;
+        let best = null;
+        [6, 4, 3].forEach(cols => {
+            const rows = 12 / cols;
+            const cellW = ((width - GAP * (cols - 1)) / cols - padX - CELL_GAP * 6) / 7;
+            const cellH = ((height - GAP * (rows - 1)) / rows - chrome - CELL_GAP * 5) / 6;
+            const score = Math.min(cellW, cellH * 1.3); // cells may be a little wider than tall
+            if (!best || score > best.score) best = { cols, cellW, cellH, score };
+        });
+        const cellH = Math.max(MIN_CELL, Math.min(MAX_CELL, Math.floor(best.cellH)));
+        cal.style.setProperty('--sc-cols', best.cols);
+        cal.style.setProperty('--sc-cell-h', cellH + 'px');
+        // Hours like "10½" need room; shrink the type when cells are small.
+        cal.classList.toggle('sc-tight', best.cellW < 27 || cellH < 20);
     }
 
     function statsFmtHours(v) {
@@ -6641,19 +6763,10 @@ const firebaseConfig = {
 
     function renderStatsGrid(dailyStats, year, res, bookings) {
         const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-        const thead = document.getElementById('statsGridHead');
-        const tbody = document.getElementById('statsGridBody');
-        const tfoot = document.getElementById('statsGridFoot');
-        
+
         // Determine sub-room count for utilization
         const activeSubRooms = getActiveSubRooms(res);
         const roomMultiplier = activeSubRooms.length > 0 ? activeSubRooms.length : 1;
-        
-        // Build header
-        const nowForGrid = new Date();
-        const currentMonthIdx = year === nowForGrid.getFullYear() ? nowForGrid.getMonth() : -1;
-        thead.innerHTML = '<tr><th>Day</th>' + MONTHS.map((m, i) => `<th${i === currentMonthIdx ? ' class="sg-current"' : ''}>${m}</th>`).join('') + '</tr>';
-        const DOW_SHORT = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
         
         // Helper to format date with ordinal suffix
         function formatDateWithOrdinal(month, day, year) {
@@ -6665,8 +6778,7 @@ const firebaseConfig = {
             return `${monthNames[month]} ${day}${suffix}, ${year}`;
         }
         
-        // Build rows (days 1-31)
-        let html = '';
+        // Year and month totals, filled in by the month-by-month pass below
         const monthlyTotals = new Array(12).fill(0);
         const monthlyBookingCounts = new Array(12).fill(0);
         const monthlyAvailable = new Array(12).fill(0);
@@ -6746,90 +6858,63 @@ const firebaseConfig = {
             }
         });
         
-        for (let day = 1; day <= 31; day++) {
-            let rowHtml = `<tr>`;
-            rowHtml += `<td>${day}</td>`;
-            
-            for (let month = 0; month < 12; month++) {
-                const daysInMonth = new Date(year, month + 1, 0).getDate();
-                
-                if (day > daysInMonth) {
-                    rowHtml += `<td class="sg-void"></td>`;
-                } else {
-                    const date = new Date(year, month, day);
-                    const dateStr = formatDateISO(date);
-                    const stat = dailyStats[dateStr];
-                    const todayClass = date.getTime() === today.getTime() ? ' sg-today' : '';
-                    const dowTag = `<span class="sg-dow">${DOW_SHORT[date.getDay()]}</span>`;
-                    const dayOfWeekNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-                    const dateTooltip = dayOfWeekNames[date.getDay()] + ', ' + formatDateWithOrdinal(month, day, year);
-                    const hours = stat.hours;
-                    
-                    // Always count hours and bookings in totals (fix: closed days with bookings still count)
-                    monthlyTotals[month] += hours;
-                    monthlyBookingCounts[month] += stat.bookingCount;
-                    grandTotal += hours;
-                    grandBookingCount += stat.bookingCount;
-                    
-                    if (stat.closed) {
-                        // Regular weekly closed days stay quiet (hatch only); named closures show their reason.
-                        const namedReason = stat.reason && stat.reason !== 'Closed' ? stat.reason : '';
-                        const shortReason = namedReason.length > 9 ? namedReason.substring(0, 8) + '\u2026' : namedReason;
-                        const closedDetail = (stat.reason || 'Closed') + (hours > 0 ? ` · ${formatHoursFraction(hours)}h booked` : '');
-                        rowHtml += `<td class="sg-cell sg-closed${todayClass}"${statsTipAttrs(dateTooltip, closedDetail)}>${dowTag}<span class="sg-val">${escapeHtml(shortReason)}</span></td>`;
-                    } else {
-                        // Calculate available hours for this open day
-                        totalDaysBookable++;
-                        const dayOfWeek = date.getDay();
-                        const dayStart = res.hours[dayOfWeek * 2];
-                        const dayEnd = res.hours[dayOfWeek * 2 + 1];
-                        const dayAvailable = (dayEnd - dayStart) * roomMultiplier;
-                        monthlyAvailable[month] += dayAvailable;
-                        totalAvailable += dayAvailable;
-                        
-                        // YTD tracking (only past/today)
-                        if (date <= today) {
-                            ytdAvailable += dayAvailable;
-                            ytdTotal += hours;
-                            ytdDaysBookable++;
-                            dayOfWeekHours[dayOfWeek] += hours;
-                            dayOfWeekCount[dayOfWeek]++;
-                            dayOfWeekAvailable[dayOfWeek] += dayAvailable;
-                            monthlyTotalsYtd[month] += hours;
-                            monthlyAvailableYtd[month] += dayAvailable;
-                        }
-                        
-                        // Color by how full the day was, not raw hours: ordinary days stay
-                        // plain, only full (blue) and quiet (amber) days stand out.
-                        // Thresholds live in utils.js (classifyDayFullness).
-                        const isPast = date <= today;
-                        const fullness = classifyDayFullness(hours, dayAvailable, date < today);
-                        const displayHours = hours > 0 ? formatHoursFraction(hours) : (isPast ? '0' : '');
-                        const dayUtil = dayAvailable > 0 ? ((hours / dayAvailable) * 100).toFixed(1) : '0.0';
-                        const bc = stat.bookingCount;
-                        const hoursText = hours > 0 ? `${displayHours} hour${hours === 1 ? '' : 's'} · ${bc} booking${bc === 1 ? '' : 's'}\n${dayUtil}% of ${formatHoursFraction(dayAvailable)} open hours` : (isPast ? 'No bookings' : 'Nothing booked yet');
-                        rowHtml += `<td class="sg-cell sg-${fullness}${todayClass}"${statsTipAttrs(dateTooltip, hoursText)}>${dowTag}<span class="sg-val">${displayHours}</span></td>`;
+        // Walk the year month by month. This pass only adds things up (the
+        // summary tiles and CSV read these totals); the calendar is drawn
+        // afterwards from the per-day records collected here.
+        const dayOfWeekNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+        const monthlyFutureHours = new Array(12).fill(0); // booked hours on days after today
+        const finishedDayPcts = []; // fill % of each finished open day, for the quiet line
+        const monthDays = [];
+        for (let month = 0; month < 12; month++) {
+            const daysInMonth = new Date(year, month + 1, 0).getDate();
+            const recs = [];
+            for (let day = 1; day <= daysInMonth; day++) {
+                const date = new Date(year, month, day);
+                const stat = dailyStats[formatDateISO(date)];
+                const hours = stat.hours;
+
+                // Always count hours and bookings in totals (fix: closed days with bookings still count)
+                monthlyTotals[month] += hours;
+                monthlyBookingCounts[month] += stat.bookingCount;
+                grandTotal += hours;
+                grandBookingCount += stat.bookingCount;
+                if (date > today) monthlyFutureHours[month] += hours;
+
+                let dayAvailable = 0;
+                if (!stat.closed) {
+                    // Calculate available hours for this open day
+                    totalDaysBookable++;
+                    const dayOfWeek = date.getDay();
+                    dayAvailable = (res.hours[dayOfWeek * 2 + 1] - res.hours[dayOfWeek * 2]) * roomMultiplier;
+                    monthlyAvailable[month] += dayAvailable;
+                    totalAvailable += dayAvailable;
+
+                    // YTD tracking (only past/today)
+                    if (date <= today) {
+                        ytdAvailable += dayAvailable;
+                        ytdTotal += hours;
+                        ytdDaysBookable++;
+                        dayOfWeekHours[dayOfWeek] += hours;
+                        dayOfWeekCount[dayOfWeek]++;
+                        dayOfWeekAvailable[dayOfWeek] += dayAvailable;
+                        monthlyTotalsYtd[month] += hours;
+                        monthlyAvailableYtd[month] += dayAvailable;
                     }
+                    if (date < today && dayAvailable > 0) finishedDayPcts.push((hours / dayAvailable) * 100);
                 }
+                const tipH = dayOfWeekNames[date.getDay()] + ', ' + formatDateWithOrdinal(month, day, year);
+                recs.push({ date, stat, hours, dayAvailable, tipH });
             }
-            
-            rowHtml += `</tr>`;
-            html += rowHtml;
+            monthDays.push(recs);
         }
-        
-        tbody.innerHTML = html;
-        
-        // Build footer (monthly totals with month names, hours, and booking counts)
-        let footHtml = '<tr><td>Total</td>';
-        monthlyTotals.forEach((t, i) => {
-            const displayTotal = t > 0 ? formatHoursFraction(t) + 'h' : '-';
-            const bc = monthlyBookingCounts[i];
-            const countLabel = bc > 0 ? `<span class="sg-total-b">${bc} booking${bc === 1 ? '' : 's'}</span>` : '';
-            footHtml += `<td${statsTipAttrs(MONTHS[i] + ' ' + year + ' total', (t > 0 ? formatHoursFraction(t) + ' hours' : 'No hours') + ' · ' + bc + ' booking' + (bc === 1 ? '' : 's'))}><span class="sg-total-h${t > 0 ? '' : ' sg-total-empty'}">${displayTotal}</span>${countLabel}</td>`;
-        });
-        footHtml += '</tr>';
-        tfoot.innerHTML = footHtml;
-        fitStatsGrid();
+
+        // Quiet is relative to this room's own typical day (getQuietDayCutoff).
+        const quiet = getQuietDayCutoff(finishedDayPcts);
+        statsCalendarModel = {
+            year, today, quiet, monthDays, monthlyTotals, monthlyBookingCounts,
+            monthlyTotalsYtd, monthlyAvailableYtd, monthlyFutureHours
+        };
+        drawStatsCalendar();
 
         // Update summary
         setStatsTile('statsTotalHours', statsFmtHours(ytdTotal), ytdAvailable > 0 ? `of ${statsFmtHours(ytdAvailable)} open` : 'hours');

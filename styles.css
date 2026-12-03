@@ -985,59 +985,60 @@ textarea { resize: vertical; }
 .stats-facts-note { margin-left: auto; font-size: 0.74rem; cursor: help; white-space: nowrap; }
 .stats-body { padding: 0 18px; overflow: auto; flex: 1; min-height: 0; }
 
-/* Year grid: days down, months across */
-.stats-grid-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 2px 16px; padding: 6px 0 1px; }
+/* Year calendar: twelve month cards, each a Sunday-first wall calendar.
+   fitStatsGrid() sets --sc-cols (6, 4 or 3 across) and --sc-cell-h. */
+.stats-grid-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px 16px; padding: 8px 0 7px; }
 .stats-grid-title { font-size: 0.85rem; font-weight: 700; color: var(--st-ink); }
+.stats-grid-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; }
 .stats-grid-legend { display: flex; align-items: center; gap: 4px; font-size: 0.75rem; color: var(--st-muted); }
+.sc-legend-item { display: inline-flex; align-items: center; gap: 4px; cursor: help; }
 .sg-swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.sg-swatch.sg-full { background: #1e6fc8; }
+.sg-swatch.sg-quiet { background: #fdecc8; }
+.sg-swatch.sg-closed { background: repeating-linear-gradient(135deg, #eceff2, #eceff2 3px, #f7f8fa 3px, #f7f8fa 6px); }
 .sg-swatch.sg-today { background: #fff; box-shadow: inset 0 0 0 2px var(--st-ink); }
 .sg-legend-gap { width: 10px; }
-.stats-table { width: 100%; min-width: 820px; table-layout: fixed; border-collapse: separate; border-spacing: 2px; font-size: 0.8rem; margin: 0 -2px; width: calc(100% + 4px); }
-.stats-table.sg-tight { font-size: 0.7rem; }
-.stats-table.sg-tight .sg-dow { font-size: 0.56rem; }
-.stats-table th, .stats-table td { padding: 0; text-align: center; cursor: default; }
-.stats-table th:first-child, .stats-table td:first-child { width: 40px; }
-.stats-table thead th {
-    position: sticky; top: 0; z-index: 2; background: #fff; box-shadow: 0 0 0 2px #fff;
-    font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--st-muted);
-    height: 20px; border-bottom: 2px solid var(--st-line);
-}
-.stats-table thead th.sg-current { color: var(--st-accent); border-bottom-color: var(--st-accent); }
-.stats-table tbody td:first-child { color: var(--st-muted); font-weight: 600; font-size: 0.75rem; font-variant-numeric: tabular-nums; }
-.stats-table .sg-cell {
-    height: var(--sg-row-h, 22px); border-radius: 3px; position: relative; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums;
-    color: var(--st-ink); transition: box-shadow 0.1s;
-}
-.stats-table .sg-cell:hover { box-shadow: inset 0 0 0 2px rgba(31,42,55,0.55); }
-.sg-dow { position: absolute; left: 5px; top: 50%; transform: translateY(-50%); font-size: 0.62rem; font-weight: 600; opacity: 0.55; letter-spacing: 0.02em; }
-.sg-val { display: block; padding-left: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.stats-table .sg-closed, .sg-swatch.sg-closed {
-    background: repeating-linear-gradient(135deg, #eceff2, #eceff2 4px, #f7f8fa 4px, #f7f8fa 8px);
-}
-.stats-table .sg-closed { color: var(--st-muted); font-weight: 500; font-style: italic; font-size: 0.7rem; }
-.stats-table .sg-today { box-shadow: inset 0 0 0 2px var(--st-ink); }
-.stats-table .sg-void { background: transparent; }
-.stats-table tfoot td {
-    position: sticky; bottom: 0; z-index: 2; background: #fff; box-shadow: 0 0 0 2px #fff;
-    border-top: 2px solid var(--st-line); padding: 7px 0; vertical-align: middle; line-height: 1.25;
-}
-.stats-table tfoot td:first-child { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--st-muted); }
-.sg-total-h { display: block; font-weight: 700; color: var(--st-ink); font-variant-numeric: tabular-nums; }
-.sg-total-b { display: block; font-size: 0.66rem; color: var(--st-muted); }
-.sg-total-h.sg-total-empty { color: var(--st-muted); font-weight: 500; }
 
-/* One-hue sequential scale, shared by the year grid and the day-by-hour heatmap */
-/* Year grid: colored by fullness (classifyDayFullness in utils.js). Ordinary
-   days stay plain; only full (blue) and quiet (amber) days stand out. */
-.stats-table .sg-cell.sg-normal { background: #f7f9fb; color: var(--st-ink-2); font-weight: 500; }
-.stats-table .sg-cell.sg-full, .sg-swatch.sg-full { background: #1e6fc8; }
-.stats-table .sg-cell.sg-full { color: #fff; font-weight: 700; }
-.stats-table .sg-cell.sg-quiet, .sg-swatch.sg-quiet { background: #fdecc8; }
-.stats-table .sg-cell.sg-quiet { color: #7a4b00; font-weight: 500; }
-.stats-table .sg-cell .sg-dow { opacity: 0.8; font-size: 0.66rem; color: var(--st-ink-2); }
-.stats-table .sg-cell.sg-full .sg-dow { color: #fff; opacity: 0.85; }
-.stats-table .sg-cell.sg-quiet .sg-dow { color: #7a4b00; opacity: 0.85; }
-.stats-table.sg-tight .sg-cell .sg-dow { font-size: 0.6rem; }
+.sc-label-toggle { display: inline-flex; border: 1px solid var(--st-line); border-radius: 7px; padding: 2px; gap: 2px; }
+.sc-label-toggle button { font-size: 0.75rem; font-weight: 600; padding: 3px 11px; border: none; border-radius: 5px; background: transparent; color: var(--st-muted); cursor: pointer; }
+.stats-box .sc-label-toggle button:hover { background: #f0f3f6 !important; color: var(--st-ink); }
+.stats-box .sc-label-toggle button.active { background: var(--st-ink) !important; color: #fff; }
+
+.stats-calendar { display: grid; grid-template-columns: repeat(var(--sc-cols, 6), minmax(0, 1fr)); gap: 12px 14px; padding-bottom: 12px; }
+.sc-month { border: 1px solid var(--st-line); border-radius: 8px; padding: 7px 8px 8px; background: #fff; min-width: 0; }
+.sc-month.sc-current { border-color: var(--st-accent); box-shadow: 0 0 0 1px var(--st-accent); }
+
+/* Month header: the total leads, since it is the number that goes in reports */
+.sc-mh { cursor: default; }
+.sc-mh-line { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.sc-mname { font-weight: 700; font-size: 0.82rem; color: var(--st-ink); white-space: nowrap; }
+.sc-current .sc-mname { color: var(--st-accent); }
+.sc-mtotal { font-weight: 700; font-size: 1.05rem; color: var(--st-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sc-upcoming .sc-mtotal { color: var(--st-muted); }
+.sc-mh-sub { display: flex; justify-content: space-between; gap: 6px; font-size: 0.68rem; color: var(--st-muted); white-space: nowrap; margin-top: 1px; }
+.sc-mbar { height: 3px; background: #eef1f4; border-radius: 2px; margin: 4px 0 5px; overflow: hidden; }
+.sc-mbar i { display: block; height: 100%; background: #1e6fc8; border-radius: 2px; }
+
+/* Day cells: color says how full; the text is the date or the hours */
+/* First row (weekday letters) is auto height; the six week rows take --sc-cell-h */
+.sc-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: auto; grid-auto-rows: var(--sc-cell-h, 24px); gap: 2px; }
+.sc-dow { font-size: 0.58rem; font-weight: 700; color: var(--st-muted); text-align: center; letter-spacing: 0.04em; padding-bottom: 1px; }
+.sc-day {
+    border-radius: 3px; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden;
+    font-size: 0.68rem; font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1;
+    transition: box-shadow 0.1s;
+}
+.sc-show-hours .sc-day { font-size: 0.72rem; }
+.sc-tight .sc-day, .sc-tight.sc-show-hours .sc-day { font-size: 0.6rem; letter-spacing: -0.02em; }
+.sc-day:hover { box-shadow: inset 0 0 0 2px rgba(31,42,55,0.55); }
+.sc-day.sc-normal { background: #f2f5f8; color: var(--st-ink-2); }
+.sc-day.sc-full { background: #1e6fc8; color: #fff; font-weight: 700; }
+.sc-day.sc-quiet { background: #fdecc8; color: #7a4b00; }
+.sc-day.sc-future { background: #fff; box-shadow: inset 0 0 0 1px #e3e8ed; color: #8794a1; }
+.sc-day.sc-future:hover { box-shadow: inset 0 0 0 2px rgba(31,42,55,0.55); }
+.sc-day.sc-closed { background: repeating-linear-gradient(135deg, #eceff2, #eceff2 3px, #f7f8fa 3px, #f7f8fa 6px); color: #9aa5b1; }
+.sc-day.sc-named::after { content: ''; position: absolute; top: 2px; right: 2px; width: 4px; height: 4px; border-radius: 50%; background: #8a6d3b; }
+.sc-day.sc-today { box-shadow: inset 0 0 0 2px var(--st-ink); font-weight: 700; }
 
 /* Single-hue scale for the dashboard day-by-hour map */
 .stats-heat-0, .dash-hm-lvl-0 { background: #f6f8fa; }

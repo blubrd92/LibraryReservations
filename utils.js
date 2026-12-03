@@ -570,8 +570,12 @@ function isPresenceHoldFresh(updatedAtMs, nowMs, ttlMs) {
 
 /** Stats grid: a day at or above this % of its open hours counts as full. */
 const STATS_FULL_DAY_PCT = 75;
-/** Stats grid: a finished day at or below this % of its open hours counts as quiet. */
-const STATS_QUIET_DAY_PCT = 30;
+/**
+ * Stats grid: a finished day counts as quiet when it is less than this share of
+ * the room's typical (median) day. Relative, not a fixed %, because a fixed line
+ * painted half the year amber on rooms that normally run near it.
+ */
+const STATS_QUIET_DAY_FRACTION = 0.5;
 
 /**
  * Format hours with quarter-hour fractions: 5.75 -> "5¾", 0.5 -> "½", 3 -> "3".
@@ -591,22 +595,63 @@ function formatHoursFraction(hours) {
 }
 
 /**
+ * The quiet line for the stats grid: half the median fill % of the room's
+ * finished open days, rounded to a whole percent so the legend can state it
+ * exactly. A room whose typical day is empty gets 0, which marks nothing quiet:
+ * an empty day is not unusual there.
+ *
+ * @param {number[]} dayPcts - Fill % (0-100) of each finished open day.
+ * @returns {{ medianPct: number, cutoffPct: number }}
+ */
+function getQuietDayCutoff(dayPcts) {
+    const vals = (Array.isArray(dayPcts) ? dayPcts : [])
+        .filter(v => typeof v === 'number' && isFinite(v))
+        .sort((a, b) => a - b);
+    if (vals.length === 0) return { medianPct: 0, cutoffPct: 0 };
+    const mid = Math.floor(vals.length / 2);
+    const medianPct = vals.length % 2 ? vals[mid] : (vals[mid - 1] + vals[mid]) / 2;
+    return { medianPct, cutoffPct: Math.round(medianPct * STATS_QUIET_DAY_FRACTION) };
+}
+
+/**
  * Classify a day for the stats grid by how full it was: 'full' at or above
- * STATS_FULL_DAY_PCT of its open hours, 'quiet' at or below STATS_QUIET_DAY_PCT,
- * otherwise 'normal'. A day that isn't over yet (today or later) is never
- * 'quiet', since more bookings may still land on it.
+ * STATS_FULL_DAY_PCT of its open hours, 'quiet' below quietCutoffPct (from
+ * getQuietDayCutoff), otherwise 'normal'. A day that isn't over yet (today or
+ * later) is never 'quiet', since more bookings may still land on it. With no
+ * cutoff (0 or missing) nothing is quiet.
  *
  * @param {number} hours - Hours booked that day.
  * @param {number} availableHours - Open hours that day (times rooms, for multi-room resources).
  * @param {boolean} dayIsOver - True for days before today.
+ * @param {number} [quietCutoffPct] - Fill % below which a finished day is quiet.
  * @returns {'full'|'quiet'|'normal'}
  */
-function classifyDayFullness(hours, availableHours, dayIsOver) {
+function classifyDayFullness(hours, availableHours, dayIsOver, quietCutoffPct) {
     if (!(availableHours > 0)) return 'normal';
     const pct = (hours / availableHours) * 100;
     if (pct >= STATS_FULL_DAY_PCT) return 'full';
-    if (dayIsOver && pct <= STATS_QUIET_DAY_PCT) return 'quiet';
+    if (dayIsOver && quietCutoffPct > 0 && pct < quietCutoffPct) return 'quiet';
     return 'normal';
+}
+
+/**
+ * Lay a month out as a Sunday-first wall calendar: 42 cells (6 weeks x 7
+ * days), each the day of the month or 0 for a blank before the 1st or after
+ * the last day. Always 6 weeks, so month cards in a row line up.
+ *
+ * @param {number} year
+ * @param {number} month - 0-11.
+ * @returns {number[]}
+ */
+function monthCalendarCells(year, month) {
+    const lead = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const cells = [];
+    for (let i = 0; i < 42; i++) {
+        const day = i - lead + 1;
+        cells.push(day >= 1 && day <= daysInMonth ? day : 0);
+    }
+    return cells;
 }
 
 // ============================================================
@@ -798,9 +843,11 @@ if (typeof module !== 'undefined' && module.exports) {
         getDaysFromToday,
         isPresenceHoldFresh,
         STATS_FULL_DAY_PCT,
-        STATS_QUIET_DAY_PCT,
+        STATS_QUIET_DAY_FRACTION,
         formatHoursFraction,
+        getQuietDayCutoff,
         classifyDayFullness,
+        monthCalendarCells,
         NOW_FLASH_WINDOW_HOURS,
         getNowFlashWindow,
         getGridStartHour,

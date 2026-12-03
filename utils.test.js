@@ -32,9 +32,11 @@ const {
     getDaysFromToday,
     isPresenceHoldFresh,
     STATS_FULL_DAY_PCT,
-    STATS_QUIET_DAY_PCT,
+    STATS_QUIET_DAY_FRACTION,
     formatHoursFraction,
+    getQuietDayCutoff,
     classifyDayFullness,
+    monthCalendarCells,
     NOW_FLASH_WINDOW_HOURS,
     getNowFlashWindow
 } = require('./utils');
@@ -988,31 +990,101 @@ describe('formatHoursFraction', () => {
     });
 });
 
+describe('getQuietDayCutoff', () => {
+    test('quiet line is half the room\'s typical day', () => {
+        expect(STATS_QUIET_DAY_FRACTION).toBe(0.5);
+        expect(getQuietDayCutoff([10, 30, 50])).toEqual({ medianPct: 30, cutoffPct: 15 });
+    });
+    test('even count uses the mean of the middle two', () => {
+        expect(getQuietDayCutoff([60, 20, 40, 80])).toEqual({ medianPct: 50, cutoffPct: 25 });
+    });
+    test('rounds the cutoff to a whole percent', () => {
+        expect(getQuietDayCutoff([29]).cutoffPct).toBe(15); // 14.5 rounds up
+        expect(getQuietDayCutoff([28.6]).cutoffPct).toBe(14);
+    });
+    test('a room whose typical day is empty marks nothing quiet', () => {
+        expect(getQuietDayCutoff([0, 0, 0, 40]).cutoffPct).toBe(0);
+    });
+    test('a busy room gets a higher line than the old fixed 30%', () => {
+        expect(getQuietDayCutoff([70, 80, 90]).cutoffPct).toBe(40);
+    });
+    test('no days, junk values, or a non-array give 0', () => {
+        expect(getQuietDayCutoff([])).toEqual({ medianPct: 0, cutoffPct: 0 });
+        expect(getQuietDayCutoff(null)).toEqual({ medianPct: 0, cutoffPct: 0 });
+        expect(getQuietDayCutoff([NaN, undefined, 20]).medianPct).toBe(20);
+    });
+    test('does not reorder the caller\'s array', () => {
+        const pcts = [50, 10, 30];
+        getQuietDayCutoff(pcts);
+        expect(pcts).toEqual([50, 10, 30]);
+    });
+});
+
 describe('classifyDayFullness', () => {
-    test('thresholds are 75% full and 30% quiet', () => {
+    test('full threshold is 75%', () => {
         expect(STATS_FULL_DAY_PCT).toBe(75);
-        expect(STATS_QUIET_DAY_PCT).toBe(30);
     });
     test('at or above the full threshold is full', () => {
-        expect(classifyDayFullness(7.5, 10, true)).toBe('full');
-        expect(classifyDayFullness(10, 10, true)).toBe('full');
-        expect(classifyDayFullness(4.5, 5, true)).toBe('full'); // a short Sunday can be full
+        expect(classifyDayFullness(7.5, 10, true, 15)).toBe('full');
+        expect(classifyDayFullness(10, 10, true, 15)).toBe('full');
+        expect(classifyDayFullness(4.5, 5, true, 15)).toBe('full'); // a short Sunday can be full
     });
     test('just under the full threshold is normal', () => {
-        expect(classifyDayFullness(7.25, 10, true)).toBe('normal');
+        expect(classifyDayFullness(7.25, 10, true, 15)).toBe('normal');
     });
-    test('at or below the quiet threshold is quiet once the day is over', () => {
-        expect(classifyDayFullness(3, 10, true)).toBe('quiet');
-        expect(classifyDayFullness(0, 10, true)).toBe('quiet');
+    test('below the quiet cutoff is quiet once the day is over', () => {
+        expect(classifyDayFullness(1, 10, true, 15)).toBe('quiet');
+        expect(classifyDayFullness(0, 10, true, 15)).toBe('quiet');
+    });
+    test('exactly at the quiet cutoff is normal', () => {
+        expect(classifyDayFullness(1.5, 10, true, 15)).toBe('normal');
+    });
+    test('the cutoff follows the room: 30% is quiet only where days usually run fuller', () => {
+        expect(classifyDayFullness(3, 10, true, 15)).toBe('normal');
+        expect(classifyDayFullness(3, 10, true, 40)).toBe('quiet');
+    });
+    test('no cutoff marks nothing quiet', () => {
+        expect(classifyDayFullness(0, 10, true, 0)).toBe('normal');
+        expect(classifyDayFullness(0, 10, true)).toBe('normal');
     });
     test('today and future days are never quiet, but can be full', () => {
-        expect(classifyDayFullness(0, 10, false)).toBe('normal');
-        expect(classifyDayFullness(2, 10, false)).toBe('normal');
-        expect(classifyDayFullness(8, 10, false)).toBe('full');
+        expect(classifyDayFullness(0, 10, false, 15)).toBe('normal');
+        expect(classifyDayFullness(1, 10, false, 15)).toBe('normal');
+        expect(classifyDayFullness(8, 10, false, 15)).toBe('full');
     });
     test('no open hours is normal', () => {
-        expect(classifyDayFullness(2, 0, true)).toBe('normal');
-        expect(classifyDayFullness(0, undefined, true)).toBe('normal');
+        expect(classifyDayFullness(2, 0, true, 15)).toBe('normal');
+        expect(classifyDayFullness(0, undefined, true, 15)).toBe('normal');
+    });
+});
+
+describe('monthCalendarCells', () => {
+    test('always 42 cells', () => {
+        for (let m = 0; m < 12; m++) expect(monthCalendarCells(2026, m)).toHaveLength(42);
+    });
+    test('month starting on Sunday has no lead blanks', () => {
+        const cells = monthCalendarCells(2026, 1); // Feb 1 2026 is a Sunday
+        expect(cells.slice(0, 3)).toEqual([1, 2, 3]);
+        expect(cells[27]).toBe(28);
+        expect(cells.slice(28).every(c => c === 0)).toBe(true);
+    });
+    test('lead blanks match the weekday of the 1st', () => {
+        const cells = monthCalendarCells(2026, 0); // Jan 1 2026 is a Thursday
+        expect(cells.slice(0, 5)).toEqual([0, 0, 0, 0, 1]);
+    });
+    test('a month that needs six weeks uses the last row', () => {
+        const cells = monthCalendarCells(2026, 7); // Aug 1 2026 is a Saturday
+        expect(cells[6]).toBe(1);
+        expect(cells[36]).toBe(31);
+        expect(cells[37]).toBe(0);
+    });
+    test('leap-year February has 29 days', () => {
+        expect(Math.max(...monthCalendarCells(2028, 1))).toBe(29);
+        expect(Math.max(...monthCalendarCells(2026, 1))).toBe(28);
+    });
+    test('every day appears once, in order', () => {
+        const days = monthCalendarCells(2026, 9).filter(Boolean);
+        expect(days).toEqual(Array.from({ length: 31 }, (_, i) => i + 1));
     });
 });
 
