@@ -6555,33 +6555,53 @@ const firebaseConfig = {
         }
         html += '</div>';
 
-        // Rooms (conditional)
+        // Room Usage (conditional): how full each room was, on the same stated
+        // 0-100% scale as Weekly and Monthly Usage, with each room's share of
+        // bookings under it. Shares alone always split near-evenly (three rooms
+        // hover around 33%), so fullness carries the comparison. One row per
+        // room, spread down the panel: vertical bars were tried, but this panel
+        // is two columns wide and at 1280px the room names and shares collided.
         if (hasSubRooms) {
-            html += '<div class="dash-panel dash-p-rooms">';
-            html += '<div class="dash-panel-title">Room Distribution</div>';
-            html += '<div class="dash-panel-sub">Bookings by room</div>';
             const srCounts = statsData.subRoomCounts || {};
-            const srKeys = Object.keys(srCounts).sort((a, b) => srCounts[b] - srCounts[a]);
-            const srTotal = srKeys.reduce((sum, k) => sum + srCounts[k], 0);
-            if (srTotal > 0) {
-                const srMax = srCounts[srKeys[0]];
+            const srHours = statsData.subRoomHours || {};
+            const activeRooms = getActiveSubRooms(res);
+            // Active rooms in their configured order, then any inactive room that still has bookings this year.
+            const roomIdx = activeRooms.map(sr => String(sr._arrayIndex));
+            Object.keys(srCounts).forEach(k => { if (!roomIdx.includes(k)) roomIdx.push(k); });
+            const srTotal = roomIdx.reduce((sum, k) => sum + (srCounts[k] || 0), 0);
+            // Every room keeps the resource's hours, so each room's open time is an equal share.
+            const roomAvail = (statsData.ytdAvailable || 0) / activeRooms.length;
+            const rooms = roomIdx.map(k => {
+                const count = srCounts[k] || 0, hours = srHours[k] || 0;
+                return {
+                    name: getSubRoomName(res, parseInt(k)), count, hours,
+                    util: roomAvail > 0 ? (hours / roomAvail) * 100 : 0,
+                    share: srTotal > 0 ? Math.round((count / srTotal) * 100) : 0
+                };
+            });
+            const peakRoomUtil = Math.max(0, ...rooms.map(r => r.util));
+            const roomScaleMax = statsUtilScaleMax(Math.round(peakRoomUtil));
+            const roomTip = r => Math.round(r.util) + '% full\n' + statsFmtHours(r.hours) + 'h booked of ' + statsFmtHours(roomAvail) + 'h open\n'
+                + r.count.toLocaleString('en-US') + ' booking' + (r.count === 1 ? '' : 's') + ' · ' + r.share + '% of all bookings';
+
+            html += '<div class="dash-panel dash-p-rooms">';
+            html += '<div class="dash-panel-title">Room Usage</div>';
+            html += '<div class="dash-panel-sub">By room · scale 0 to ' + roomScaleMax + '%</div>';
+            if (srTotal === 0 && roomAvail <= 0) {
+                html += '<div class="dash-empty">No data yet</div>';
+            } else {
                 html += '<div class="dash-rooms">';
-                srKeys.forEach((k, i) => {
-                    const count = srCounts[k];
-                    const pct = Math.round((count / srTotal) * 100);
-                    const roomName = getSubRoomName(res, parseInt(k));
-                    const hl = i === 0 ? ' dash-highlight' : '';
-                    html += '<div class="dash-room"' + statsTipAttrs(roomName, plural(count, 'booking') + ' · ' + pct + '% of all bookings') + '>';
-                    html += '  <div class="dash-room-name' + hl + '">' + escapeHtml(roomName) + '</div>';
-                    html += '  <div class="dash-hbar-row">';
-                    html += '    <div class="dash-hbar-track"><div class="dash-hbar-fill" style="width:' + (count / srMax) * 100 + '%;"></div></div>';
-                    html += '    <div class="dash-hbar-value' + hl + '">' + count + ' · ' + pct + '%</div>';
-                    html += '  </div>';
+                rooms.forEach(r => {
+                    const hl = r.util > 0 && r.util === peakRoomUtil ? ' dash-highlight' : '';
+                    html += '<div class="dash-room"' + statsTipAttrs(r.name, roomTip(r)) + '>';
+                    html += '  <div class="dash-room-head"><span class="dash-room-name' + hl + '">' + escapeHtml(r.name) + '</span>'
+                        + '<span class="dash-room-pct' + hl + '">' + Math.round(r.util) + '%</span></div>';
+                    // The track is the whole scale (0 to roomScaleMax), so the bar reads against it.
+                    html += '  <div class="dash-room-track"><div class="dash-hbar-fill" style="width:' + Math.min(100, (r.util / roomScaleMax) * 100) + '%;"></div></div>';
+                    html += '  <div class="dash-room-share">' + r.share + '% of bookings</div>';
                     html += '</div>';
                 });
                 html += '</div>';
-            } else {
-                html += '<div class="dash-empty">No data yet</div>';
             }
             html += '</div>';
         }
@@ -6812,6 +6832,7 @@ const firebaseConfig = {
         const durationBuckets = {}; // { '0.5': 3, '1': 8, ... }
         const dayHourHeatmap = Array.from({length: 7}, () => ({})); // [day][hour] = count
         const subRoomCounts = {}; // { '0': 12, '1': 8, ... }
+        const subRoomHours = {};  // { '0': 31.5, ... } booked hours per room, for Room Usage
         const monthlyStaffCounts = {}; // { 'John Smith': [0,0,3,...] } per-month counts
 
         // Analyze individual bookings for count, duration, peak hour, staff
@@ -6860,6 +6881,7 @@ const firebaseConfig = {
             // Sub-room distribution
             if (subIdx !== null) {
                 subRoomCounts[subIdx] = (subRoomCounts[subIdx] || 0) + 1;
+                subRoomHours[subIdx] = (subRoomHours[subIdx] || 0) + dur;
             }
         });
         
@@ -7049,6 +7071,7 @@ const firebaseConfig = {
             durationBuckets,
             dayHourHeatmap,
             subRoomCounts,
+            subRoomHours,
             monthlyStaffCounts
         };
 
